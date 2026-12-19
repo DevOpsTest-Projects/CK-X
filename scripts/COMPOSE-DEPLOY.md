@@ -93,10 +93,38 @@ docker compose logs -f
 ```
 
 ### Update
+
+For a quick-install deployment, run these commands from the installer's
+`ck-x-simulator` directory. This updates published images, not local source:
+
 ```bash
 docker compose pull
 docker compose up -d
 ```
+
+For a repository deployment, rebuild services after changing local source:
+
+```bash
+docker compose up -d --build
+```
+
+New exam definitions and `facilitator/assets/exams/labs.json` are bundled into
+the facilitator image. Restarting a container or pulling a published image
+does not include unpublished local tests.
+
+If you used the quick installer but want to deploy local exam changes, run
+the following from the repository root, targeting the **existing** installer
+project rather than starting a second stack:
+
+```bash
+docker compose -p ck-x-simulator -f docker-compose.yaml build facilitator
+docker compose -p ck-x-simulator -f docker-compose.yaml up -d --no-deps --no-build --pull never facilitator
+docker compose -p ck-x-simulator -f docker-compose.yaml restart nginx
+```
+
+Use `docker compose ls` to confirm the project name and substitute it if your
+installation uses a different name. Then refresh the browser and select the
+appropriate exam category.
 
 ## Troubleshooting
 
@@ -119,6 +147,43 @@ docker compose up -d
 4. **Services Not Starting**
    - Check logs: `docker compose logs -f`
    - Ensure sufficient system resources
+
+### Jumphost build fails with `curl: (60)`
+
+If the kubectl download fails with `SSL certificate problem: unable to get
+local issuer certificate`, the build container cannot verify the server's
+certificate chain. The jumphost already installs `ca-certificates`; on a
+corporate proxy/VPN with HTTPS inspection, it may also need your organization's
+CA certificate. Trust on the Windows host is separate from trust inside the
+Linux image.
+
+1. Obtain the trusted proxy/organization CA certificate from IT, or export the
+   appropriate CA from the Windows certificate store as **Base-64 encoded
+   X.509 (.CER)**. Use public CA certificates only, never private keys or an
+   arbitrary certificate from an unverified server.
+2. Place each PEM-encoded certificate in `jumphost/certs/` with a `.crt`
+   extension (one certificate per file). For example, from the repository root:
+   ```powershell
+   Copy-Item -LiteralPath C:\certs\company-root.cer -Destination .\jumphost\certs\company-root.crt
+   ```
+   Renaming is sufficient only for a Base-64/PEM certificate; binary DER exports
+   must first be converted to PEM. Local certificates are ignored by Git.
+3. Rebuild and start:
+   ```bash
+   docker compose build --no-cache jumphost
+   docker compose up -d
+   ```
+
+The jumphost Dockerfile imports these certificates and runs
+`update-ca-certificates` before downloading kubectl and Helm. An empty
+`jumphost/certs/` directory is supported when no additional CA is needed.
+Do not use `curl -k` or disable TLS verification to download executables.
+
+If you are not using HTTPS inspection, investigate the network/server
+certificate chain instead. If another service fails with the same error, its
+image needs its own CA trust configuration; this change applies only to
+jumphost. Errors pulling base images require Docker host/daemon trust
+configuration, rather than this image-level fix.
 
 ### Getting Help
 

@@ -20,19 +20,24 @@ RUN apt-get update && apt-get install -y \
     docker.io\
     jq
 
+# Optional IT-approved proxy/organization CA certificates (PEM-encoded .crt files).
+# Refresh trust before any HTTPS downloads, including kubectl and Helm.
+COPY certs/ /usr/local/share/ca-certificates/ck-x/
+RUN update-ca-certificates
+
 # Accept build-time architecture argument
 ARG TARGETARCH
 
 #install kubectl for x86_64 and ARM64 architectures
-RUN if [ "$TARGETARCH" = "amd64" ]; then \
-    curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" \
-    && chmod +x kubectl \
-    && mv kubectl /usr/local/bin/kubectl; \
-    elif [ "$TARGETARCH" = "arm64" ]; then \
-    curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/arm64/kubectl" \
-    && chmod +x kubectl \
-    && mv kubectl /usr/local/bin/kubectl; \
-    fi
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64|arm64) ;; \
+        *) echo "Unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    KUBECTL_VERSION="$(curl -fsSL https://dl.k8s.io/release/stable.txt)"; \
+    curl -fsSL -o /usr/local/bin/kubectl \
+        "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl"; \
+    chmod +x /usr/local/bin/kubectl
 
 # Install Helm
 RUN curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 \
